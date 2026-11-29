@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta http-equiv="Permissions-Policy" content="browsing-topics=()">
+<title>Кана-Тренажёр</title>
+<link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+<div id="loader">
+  <div class="spinner"></div>
+  <p>Загрузка словаря...</p>
+</div>
+
+<canvas id="matrixCanvas"></canvas>
+<button id="themeToggle" onclick="toggleTheme()" title="Сменить тему">🌙</button>
+
+<div class="container">
+  <div class="title-wrapper">
+    <h1 id="title" title="Нажми, чтобы переключить язык">Кана-Тренажёр</h1>
+    <button id="refreshTitleBtn" onclick="loadRandomWordForTitle()" title="Случайное слово">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 2v6h-6"></path>
+        <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+        <path d="M3 22v-6h6"></path>
+        <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div id="startScreen">
+    <p>Тренажёр хираганы и катаканы</p>
+    <button class="btn" onclick="startGame()">Новая игра</button>
+  </div>
+
+  <div id="gameScreen">
+    <div id="setupScreen">
+      <div class="game-layout">
+        <div class="panel">
+          <h2>1. Выберите азбуку и строки</h2>
+          <div class="alphabet-tabs">
+            <button class="btn btn-active" id="tabHira" onclick="switchAlphabet('hiragana')">Хирагана</button>
+            <button class="btn" id="tabKata" onclick="switchAlphabet('katakana')">Катакана</button>
+          </div>
+          <div class="row-controls">
+            <button class="btn btn-sm" onclick="selectAllRows(true)">Выбрать все</button>
+            <button class="btn btn-sm" onclick="selectAllRows(false)">Убрать все</button>
+          </div>
+          <div class="rows-grid" id="rowsGrid"></div>
+        </div>
+
+        <div class="panel">
+          <h2>2. Режим игры</h2>
+          
+          <div class="mode-tabs">
+            <button class="btn btn-active" id="modeSyllables" onclick="switchMode('syllables')">Слоги</button>
+            <button class="btn" id="modeWords" onclick="switchMode('words')">Слова</button>
+          </div>
+          <div class="setting-group">
+            <label>Количество вопросов:</label>
+            <input type="number" id="questionCount" value="10" min="1" max="100">
+          </div>
+          <div class="setting-group">
+            <label>Допустимое количество ошибок:</label>
+            <input type="number" id="maxErrors" value="3" min="0" max="50">
+          </div>
+          <div class="setting-group">
+            <label>Время на игру (сек, 0 = бесконечно):</label>
+            <input type="number" id="timeLimit" value="0" min="0" max="9999">
+          </div>
+          <div class="hint" style="margin-bottom:15px;">
+            Долгота гласной пишется через «:» (например, ko:hi:). Можно также писать «-» или удваивать гласную.
+          </div>
+          <div id="setupError"></div>
+          <div id="loadStatus" class="status"></div>
+          
+          <div class="setup-actions">
+            <button class="btn" style="width:100%; font-size:20px; padding:16px;" onclick="beginPlay()">Начать игру</button>
+            <button class="btn" style="width:100%; font-size:18px; padding:14px;" onclick="exitToMenu()">← В меню</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="playArea">
+      <div class="game-topbar">
+        <button class="exit-btn" onclick="abortGame()">✖ Прервать</button>
+        <div class="stats-inline">
+          <div>Вопрос: <span id="statQ">1/10</span></div>
+          <div>Ошибки: <span id="statErr">0/3</span></div>
+          <div id="timerWrapper" style="display:none;">Время: <span id="statTime">0:00</span></div>
+        </div>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      
+      <div class="prompt" id="promptDisplay">あ</div>
+      
+      <div class="mobile-input-wrapper">
+        <input type="text" id="answerInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Нажмите, чтобы ответить...">
+        <button id="checkAnswerBtn" onclick="checkAnswer()" class="btn" style="padding: 10px 20px; font-size: 16px; margin-left: 10px;">ОК</button>
+      </div>
+      <div class="feedback" id="feedback"></div>
+    </div>
+
+    <div id="resultScreen" class="result-screen hidden">
+      <h2 id="resultTitle">Игра завершена!</h2>
+      <div class="result-stat">Правильных ответов: <span id="resCorrect">0</span></div>
+      <div class="result-stat">Ошибок: <span id="resErrors">0</span></div>
+      <div class="result-stat">Точность: <span id="resAccuracy">0%</span></div>
+      <br>
+      <button class="btn" onclick="beginPlay()">Ещё раз</button>
+      <button class="btn" onclick="exitToMenu()" style="margin-left:10px;">В меню</button>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<!-- Отключаем тяжелые словари, используем только KANA_WORDS -->
+<!-- 
+<script src="jlpt-kanji-dictionary-main/dictionaries-tags.js"></script>
+<script src="jlpt-kanji-dictionary-main/dictionary_part_1.js"></script>
+<script src="jlpt-kanji-dictionary-main/dictionary_part_2.js"></script>
+<script src="jlpt-kanji-dictionary-main/dictionary_part_3.js"></script>
+<script src="jlpt-kanji-dictionary-main/dictionary_part_4.js"></script>
+<script src="jlpt-kanji-dictionary-main/jlpt-kanji.js"></script>
+-->
+
+<script src="kana-words.js"></script>
+<script src="script.js?v=5"></script>
+</body>
+</html>
