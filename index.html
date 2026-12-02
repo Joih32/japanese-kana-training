@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta http-equiv="Permissions-Policy" content="browsing-topics=()">
 <title>Кана-Тренажёр</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div id="loader">
@@ -105,7 +105,8 @@
       <div class="result-stat">Точность: <span id="resAccuracy">0%</span></div>
       <br>
       <button class="btn" onclick="beginPlay()">Ещё раз</button>
-      <button class="btn" onclick="exitToMenu()" style="margin-left:10px;">В меню</button>
+      <!-- Кнопка теперь ведет в настройки -->
+      <button class="btn" onclick="backToSetup()" style="margin-left:10px;">В настройки</button>
     </div>
   </div>
 </div>
@@ -114,6 +115,6 @@
 
 <script src="data.js"></script>
 <script src="kana-words.js"></script>
-<script src="script.js?v=11"></script>
+<script src="script.js?v=13"></script>
 </body>
 </html>

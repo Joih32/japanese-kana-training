@@ -133,7 +133,7 @@ function normalizeAnswer(s) {
 // ============================================================
 // СОСТОЯНИЕ
 // ============================================================
-const state = { alphabet: 'hiragana', mode: 'syllables', selectedRows: new Set(), questions: [], currentQ: 0, errors: 0, correct: 0, maxErrors: 3, questionCount: 10, answered: false, gameActive: false, wordsCache: { hiragana: null, katakana: null }, wordsLoading: false };
+const state = { alphabet: 'hiragana', mode: 'syllables', selectedRows: new Set(), questions: [], currentQ: null, currentQIdx: 0, errors: 0, correct: 0, maxErrors: 3, questionCount: 10, answered: false, gameActive: false, wordsCache: { hiragana: null, katakana: null }, wordsLoading: false };
 
 // ============================================================
 // НАСТРОЙКИ
@@ -148,7 +148,7 @@ function renderRows() {
 
 function toggleRow(idx) {
   if (state.selectedRows.has(idx)) state.selectedRows.delete(idx); else state.selectedRows.add(idx);
-  renderRows(); updateLoadStatus();
+  renderRows(); updateLoadStatus(); if(document.activeElement) document.activeElement.blur();
 }
 
 function clearAllRows() { state.selectedRows.clear(); renderRows(); updateLoadStatus(); }
@@ -162,7 +162,7 @@ function selectAllRows(select) {
       if (ROW_GROUPS[row.row]) ROW_GROUPS[row.row].forEach(g => { const i = rows.findIndex(r => r.row === g); if (i !== -1) state.selectedRows.add(i); });
     });
   }
-  renderRows(); updateLoadStatus();
+  renderRows(); updateLoadStatus(); if(document.activeElement) document.activeElement.blur();
 }
 
 function switchAlphabet(a) { 
@@ -170,8 +170,7 @@ function switchAlphabet(a) {
   state.alphabet = a; 
   document.getElementById('tabHira').classList.toggle('btn-active', a === 'hiragana'); 
   document.getElementById('tabKata').classList.toggle('btn-active', a === 'katakana'); 
-  clearAllRows(); 
-  if(document.activeElement) document.activeElement.blur(); // Снимаем фокус с кнопки
+  clearAllRows(); if(document.activeElement) document.activeElement.blur(); 
 }
 
 function switchMode(m) { 
@@ -180,24 +179,32 @@ function switchMode(m) {
   document.getElementById('modeWords').classList.toggle('btn-active', m === 'words'); 
   updateLoadStatus(); 
   if (m === 'words') loadWordsIfNeeded(); 
-  if(document.activeElement) document.activeElement.blur(); // Снимаем фокус с кнопки
+  if(document.activeElement) document.activeElement.blur(); 
 }
 
 function updateLoadStatus() {
   const el = document.getElementById('loadStatus');
   if (state.mode !== 'words') { el.textContent = ''; return; }
   if (state.wordsLoading) { el.textContent = 'Загрузка слов…'; return; }
+  
+  const allowed = getSelectedAllowedSet();
   let count = 0;
-  if (window.KANA_WORDS) window.KANA_WORDS.forEach(e => { if (e.reading && isKanaOnly(e.reading) && wordUsesSelectedRows(e.reading, state.alphabet)) count++; });
+  if (window.KANA_WORDS) window.KANA_WORDS.forEach(e => { if (e.reading && isKanaOnly(e.reading) && wordUsesAllowed(e.reading, allowed)) count++; });
   el.textContent = count === 0 ? 'Нет слов под выбранные строки' : `Доступно слов: ${count}`;
 }
 
-function wordUsesSelectedRows(word, alpha) {
-  const allowed = new Set(), rows = KANA_DATA[alpha], yaSel = state.selectedRows.has(rows.findIndex(r => r.row === 'ya'));
+function getSelectedAllowedSet() {
+  const rows = KANA_DATA[state.alphabet], allowed = new Set();
   rows.forEach((r, i) => { if (state.selectedRows.has(i)) r.kana.forEach(k => { if (k) allowed.add(k); }); });
-  return [...word].every(ch => allowed.has(ch) || ['っ','ッ','ー'].includes(ch) || (['ゃ','ゅ','ょ','ャ','ュ','ョ'].includes(ch) && yaSel));
+  return allowed;
 }
 
+function wordUsesAllowed(word, allowedSet) {
+  const rows = KANA_DATA[state.alphabet], yaSel = state.selectedRows.has(rows.findIndex(r => r.row === 'ya'));
+  return [...word].every(ch => allowedSet.has(ch) || ['っ','ッ','ー'].includes(ch) || (['ゃ','ゅ','ょ','ャ','ュ','ョ'].includes(ch) && yaSel));
+}
+
+function wordUsesSelectedRows(word) { return wordUsesAllowed(word, getSelectedAllowedSet()); }
 function isKanaOnly(s) { return /^[\u3040-\u309F\u30A0-\u30FF\u30FCー]+$/.test(s); }
 
 // ============================================================
@@ -237,14 +244,11 @@ async function loadWordsIfNeeded() {
   state.wordsLoading = true; updateLoadStatus();
   try {
     if (!titleDatabase.length) { await new Promise(r => setTimeout(r, 1000)); if (!titleDatabase.length) throw new Error(); }
-    const collected = new Map();
+    const collected = new Map(), allowed = getSelectedAllowedSet();
     for (const e of window.KANA_WORDS || []) {
-      if (e.reading && isKanaOnly(e.reading) && e.reading.length >= 2 && e.reading.length <= 10 && wordUsesSelectedRows(e.reading, state.alphabet)) {
+      if (e.reading && isKanaOnly(e.reading) && e.reading.length >= 2 && e.reading.length <= 10 && wordUsesAllowed(e.reading, allowed)) {
         if (!collected.has(e.reading)) {
-          collected.set(e.reading, { 
-            romaji: kanaToRomaji(e.reading), 
-            translation: cleanTranslation(e.glossary_ru[0]) 
-          });
+          collected.set(e.reading, { romaji: kanaToRomaji(e.reading), translation: cleanTranslation(e.glossary_ru[0]) });
         }
       }
     }
@@ -291,7 +295,7 @@ async function beginPlay() {
 
   const qs = []; const shuffled = shuffle(pool);
   for (let i = 0; i < state.questionCount; i++) qs.push(shuffled[i % shuffled.length]);
-  state.questions = shuffle(qs); state.currentQ = 0; state.errors = 0; state.correct = 0; state.answered = false; state.gameActive = true;
+  state.questions = shuffle(qs); state.currentQIdx = 0; state.errors = 0; state.correct = 0; state.answered = false; state.gameActive = true;
 
   document.getElementById('setupScreen').style.display = 'none';
   document.getElementById('playArea').style.display = 'block';
@@ -299,83 +303,96 @@ async function beginPlay() {
   showQuestion();
 }
 
-function wrapKana(word, translation) {
+function wrapKana(word) {
   let html = '', i = 0;
   while (i < word.length) {
     const ch = word[i], next = word[i + 1];
-    if (COMBO_ROMAJI[ch + (next || '')]) { html += `<span class="kana-char" data-romaji="${COMBO_ROMAJI[ch + next]}" data-translation="${translation}">${ch + next}</span>`; i += 2; continue; }
-    if (KANA_TO_ROMAJI[ch] !== undefined) html += `<span class="kana-char" data-romaji="${ch === 'っ' || ch === 'ッ' ? 'пауза' : KANA_TO_ROMAJI[ch]}" data-translation="${translation}">${ch}</span>`;
-    else html += `<span class="kana-char" data-translation="${translation}">${ch}</span>`;
+    if (COMBO_ROMAJI[ch + (next || '')]) { html += `<span class="kana-char">${ch + next}</span>`; i += 2; continue; }
+    html += `<span class="kana-char">${ch}</span>`;
     i++;
   }
   return html;
 }
 
 function showQuestion() {
-  if (state.currentQ >= state.questions.length || state.errors >= state.maxErrors) return endGame(state.errors < state.maxErrors);
+  if (state.currentQIdx >= state.questions.length || state.errors >= state.maxErrors) return endGame(state.errors < state.maxErrors);
   state.answered = false;
-  const q = state.questions[state.currentQ], prompt = document.getElementById('promptDisplay');
-  prompt.innerHTML = wrapKana(q.display, q.translation); prompt.classList.toggle('word-prompt', state.mode === 'words');
+  
+  state.currentQ = state.questions[state.currentQIdx];
+  const prompt = document.getElementById('promptDisplay');
+  prompt.innerHTML = wrapKana(state.currentQ.display);
+  prompt.classList.toggle('word-prompt', state.mode === 'words');
+  
   const input = document.getElementById('answerInput'); input.value = ''; input.className = ''; input.disabled = false;
   if (window.innerWidth > 800) input.focus();
   document.getElementById('feedback').textContent = ''; updateStats();
 }
 
 function updateStats() {
-  document.getElementById('statQ').textContent = `${state.currentQ + 1}/${state.questions.length}`;
+  document.getElementById('statQ').textContent = `${state.currentQIdx + 1}/${state.questions.length}`;
   document.getElementById('statErr').textContent = `${state.errors}/${state.maxErrors}`;
-  document.getElementById('progressFill').style.width = (state.currentQ / state.questions.length) * 100 + '%';
+  document.getElementById('progressFill').style.width = (state.currentQIdx / state.questions.length) * 100 + '%';
+}
+
+function nextQuestion() {
+  state.currentQIdx++;
+  showQuestion();
 }
 
 function checkAnswer() {
   if (!state.gameActive || state.answered) return;
   const input = document.getElementById('answerInput'), val = input.value.trim();
   if (!val) return;
-  const q = state.questions[state.currentQ], ok = normalizeAnswer(val) === normalizeAnswer(q.answer);
+  
+  const q = state.currentQ, ok = normalizeAnswer(val) === normalizeAnswer(q.answer);
   state.answered = true; const fb = document.getElementById('feedback');
 
   if (ok) {
     state.correct++; input.classList.add('correct'); fb.style.color = document.body.classList.contains('dark') ? '#00ff41' : '#43a047'; fb.textContent = 'Верно!';
-    setTimeout(() => { state.currentQ++; showQuestion(); }, 550);
+    setTimeout(nextQuestion, 550);
   } else {
     state.errors++; input.classList.add('wrong'); fb.style.color = document.body.classList.contains('dark') ? '#ff3333' : '#e53935'; fb.textContent = `Неверно. Правильно: ${q.answer}`; updateStats();
     if (state.errors >= state.maxErrors) setTimeout(() => endGame(false), 1000);
-    else setTimeout(() => { state.currentQ++; showQuestion(); }, 1400);
+    else setTimeout(nextQuestion, 1400);
   }
 }
 
-document.getElementById('answerInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); checkAnswer(); } });
-
 function endGame(completed) {
   state.gameActive = false; document.getElementById('playArea').style.display = 'none'; document.getElementById('resultScreen').classList.remove('hidden');
-  const acc = state.currentQ > 0 ? Math.round((state.correct / state.currentQ) * 100) : 0;
+  const acc = state.currentQIdx > 0 ? Math.round((state.correct / state.currentQIdx) * 100) : 0;
   document.getElementById('resultTitle').textContent = completed ? 'Игра завершена!' : 'Игра окончена';
   document.getElementById('resCorrect').textContent = state.correct; document.getElementById('resErrors').textContent = state.errors; document.getElementById('resAccuracy').textContent = acc + '%';
 }
 
-function abortGame() { if (confirm('Прервать игру?')) { state.gameActive = false; exitToMenu(); } }
+function abortGame() { if (confirm('Прервать игру?')) { state.gameActive = false; backToSetup(); } }
 
 function exitToMenu() {
   state.gameActive = false; document.getElementById('playArea').style.display = 'none'; document.getElementById('resultScreen').classList.add('hidden'); document.getElementById('setupScreen').style.display = 'block'; document.getElementById('gameScreen').style.display = 'none'; document.getElementById('startScreen').style.display = 'flex'; document.getElementById('setupError').textContent = '';
+}
+
+// НОВАЯ ФУНКЦИЯ: Возврат именно в настройки (на экран выбора строк)
+function backToSetup() {
+  state.gameActive = false;
+  document.getElementById('playArea').style.display = 'none';
+  document.getElementById('resultScreen').classList.add('hidden');
+  
+  document.getElementById('setupScreen').style.display = 'block';
+  document.getElementById('gameScreen').style.display = 'block';
+  document.getElementById('startScreen').style.display = 'none';
+  
+  document.getElementById('setupError').textContent = '';
 }
 
 // ============================================================
 // ГОРЯЧИЕ КЛАВИШИ
 // ============================================================
 document.addEventListener('keydown', (e) => {
-  // Игнорируем нажатия, если фокус в поле ввода (кроме Enter в поле ответа)
   if (e.target.tagName === 'INPUT') {
-    if (e.target.id === 'answerInput' && e.key === 'Enter') {
-      e.preventDefault();
-      checkAnswer();
-    }
+    if (e.target.id === 'answerInput' && e.key === 'Enter') { e.preventDefault(); checkAnswer(); }
     return;
   }
 
-  // Блокируем скролл страницы пробелом
-  if (e.key === ' ' || e.key === 'Enter') {
-    e.preventDefault();
-  }
+  if (e.key === ' ' || e.key === 'Enter') e.preventDefault();
 
   const startScreen = document.getElementById('startScreen');
   const setupScreen = document.getElementById('setupScreen');
@@ -383,28 +400,29 @@ document.addEventListener('keydown', (e) => {
   const resultScreen = document.getElementById('resultScreen');
 
   if (startScreen.style.display !== 'none' && startScreen.style.display !== '') {
-    if (e.key === ' ' || e.key === 'Enter') { startGame(); } return;
+    if (e.key === ' ' || e.key === 'Enter') startGame();
+    return;
   }
 
   if (setupScreen.style.display === 'block') {
-    if (e.key === ' ' || e.key === 'Enter') { beginPlay(); }
-    else if (e.key === 'Escape') { exitToMenu(); }
+    if (e.key === ' ' || e.key === 'Enter') beginPlay();
+    else if (e.key === 'Escape') exitToMenu();
     return;
   }
 
   if (!resultScreen.classList.contains('hidden')) {
-    if (e.key === ' ' || e.key === 'Enter') { beginPlay(); }
-    else if (e.key === 'Escape') { exitToMenu(); }
+    if (e.key === ' ' || e.key === 'Enter') beginPlay();
+    else if (e.key === 'Escape') backToSetup(); // ИЗМЕНЕНО: Теперь Esc ведет в настройки
     return;
   }
 
   if (playArea.style.display === 'block') {
-    if (e.key === 'Escape') { abortGame(); }
+    if (e.key === 'Escape') abortGame();
   }
 });
 
 // ============================================================
-// TOOLTIP (С ПОДДЕРЖКОЙ SHIFT)
+// TOOLTIP
 // ============================================================
 let isShiftPressed = false;
 document.addEventListener('keydown', e => { if (e.key === 'Shift') isShiftPressed = true; });
@@ -412,8 +430,14 @@ document.addEventListener('keyup', e => { if (e.key === 'Shift') isShiftPressed 
 
 const tooltip = document.getElementById('tooltip');
 document.addEventListener('mouseover', (e) => {
-  if (e.target.classList.contains('kana-char')) {
-    const textToShow = isShiftPressed ? e.target.dataset.romaji : e.target.dataset.translation;
+  if (e.target.classList.contains('kana-char') && state.currentQ) {
+    let textToShow = isShiftPressed ? '—' : state.currentQ.translation;
+    
+    if (isShiftPressed) {
+      const charText = e.target.textContent;
+      textToShow = COMBO_ROMAJI[charText] || KANA_TO_ROMAJI[charText] || charText;
+      if (charText === 'っ' || charText === 'ッ') textToShow = 'пауза';
+    }
     
     if (textToShow) {
       tooltip.textContent = textToShow;
@@ -426,28 +450,34 @@ document.addEventListener('mouseover', (e) => {
 });
 
 document.addEventListener('mouseout', (e) => {
-  if (e.target.classList.contains('kana-char')) {
-    tooltip.style.opacity = '0';
-  }
+  if (e.target.classList.contains('kana-char')) tooltip.style.opacity = '0';
 });
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Shift') {
     const hovered = document.querySelector('.kana-char:hover');
-    if (hovered && hovered.dataset.romaji) {
-      tooltip.textContent = hovered.dataset.romaji;
-      tooltip.style.opacity = '1';
+    if (hovered && state.currentQ) {
+      const charText = hovered.textContent;
+      let romaji = COMBO_ROMAJI[charText] || KANA_TO_ROMAJI[charText] || charText;
+      if (charText === 'っ' || charText === 'ッ') romaji = 'пауза';
+      tooltip.textContent = romaji; tooltip.style.opacity = '1';
     }
   }
 });
 document.addEventListener('keyup', e => {
   if (e.key === 'Shift') {
     const hovered = document.querySelector('.kana-char:hover');
-    if (hovered && hovered.dataset.translation) {
-      tooltip.textContent = hovered.dataset.translation;
-      tooltip.style.opacity = '1';
+    if (hovered && state.currentQ) {
+      tooltip.textContent = state.currentQ.translation; tooltip.style.opacity = '1';
     }
   }
 });
 
+// ============================================================
+// ИНИЦИАЛИЗАЦИЯ
+// ============================================================
 renderRows();
+
+window.addEventListener('load', () => {
+  if (document.activeElement) document.activeElement.blur();
+});
